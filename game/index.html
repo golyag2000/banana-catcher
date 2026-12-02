@@ -79,6 +79,16 @@
     font-size: 20px; padding: 0; background: rgba(255,255,255,.9);
     border: 3px solid #ffcf3f; box-shadow: 0 3px 0 rgba(0,0,0,.15);
   }
+  #pauseBtn {
+    position: absolute; left: 10px; bottom: 10px; z-index: 6;
+    width: 44px; height: 44px; border-radius: 50%;
+    font-size: 20px; padding: 0; background: rgba(255,255,255,.9);
+    border: 3px solid #ffcf3f; box-shadow: 0 3px 0 rgba(0,0,0,.15);
+  }
+  #comboPill { border-color: #ff8c00; }
+  #comboPill .big { color: #ff8c00; }
+  #starPill { border-color: #ffd700; display: none; }
+  #starPill .big { color: #b8860b; }
   #waveToast {
     position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%) scale(.8);
     z-index: 4; font-size: 34px; font-weight: 900; color: #ff8c00;
@@ -86,7 +96,7 @@
     transition: opacity .25s, transform .25s;
   }
   #waveToast.show { opacity: 1; transform: translate(-50%,-50%) scale(1); }
-  .hint { position: absolute; bottom: 10px; left: 12px; z-index: 3; font-size: 13px; color: rgba(255,255,255,.95); text-shadow: 1px 1px 2px rgba(0,0,0,.4); pointer-events: none; }
+  .hint { position: absolute; bottom: 14px; left: 62px; right: 62px; text-align: center; z-index: 3; font-size: 13px; color: rgba(255,255,255,.95); text-shadow: 1px 1px 2px rgba(0,0,0,.4); pointer-events: none; }
 </style>
 </head>
 <body>
@@ -96,21 +106,33 @@
   <div class="hud">
     <div class="pill"><small>SCORE</small><span class="big" id="score">0</span></div>
     <div class="pill"><small>WAVE</small><span class="big" id="wave">1</span></div>
+    <div class="pill" id="comboPill"><small>COMBO</small><span class="big" id="combo">×1</span></div>
+    <div class="pill" id="starPill"><small>STAR 2×</small><span class="big" id="starTime">8s</span></div>
     <div class="pill"><small>LIVES</small><div id="lives">❤️❤️❤️</div></div>
   </div>
 
   <div id="waveToast"></div>
-  <div class="hint">← → move &nbsp;•&nbsp; mouse / touch too</div>
+  <div class="hint">← → move &nbsp;•&nbsp; mouse / touch too &nbsp;•&nbsp; P pauses</div>
   <button id="muteBtn" title="Sound on / off">🔊</button>
+  <button id="pauseBtn" title="Pause / resume (P)">⏸</button>
+
+  <div class="overlay hidden" id="pauseScreen">
+    <h2>Paused ⏸</h2>
+    <p>Take a breath! Your bananas are waiting.</p>
+    <button id="resumeBtn">▶&nbsp; Resume</button>
+  </div>
 
   <div class="overlay" id="startScreen">
     <h1><span class="banana">🍌</span>Banana<br>Catcher!</h1>
     <p>Catch the yummy yellow bananas in your basket. Don't catch the rotten apples!</p>
     <div class="rules">
-      🍌 Banana = <b>+10 points</b><br>
-      ⭐ Golden banana = <b>+50 points</b><br>
+      🍌 Banana = <b>+10 points</b> &nbsp; 🍇 Bunch = <b>+25</b><br>
+      ⭐ Golden banana = <b>+50 points</b> &nbsp; 🌈 Rainbow = <b>+40</b><br>
+      🌟 Star = <b>double points for 8s!</b><br>
+      🍓 Strawberry = <b>+30 and +1 life!</b><br>
       <span class="bad">🤢 Rotten apple = lose a life!</span><br>
-      Miss a banana = lose a life!<br>
+      Miss a banana = lose a life and your combo!<br>
+      Catch in a row to build a <b>combo ×2, ×3…</b><br>
       Every 10 bananas = a faster new wave!
     </div>
     <button id="startBtn">▶&nbsp; Start Playing</button>
@@ -135,8 +157,13 @@
   var scoreEl = document.getElementById("score");
   var waveEl = document.getElementById("wave");
   var livesEl = document.getElementById("lives");
+  var comboEl = document.getElementById("combo");
+  var starPill = document.getElementById("starPill");
+  var starTimeEl = document.getElementById("starTime");
   var startScreen = document.getElementById("startScreen");
   var gameOverScreen = document.getElementById("gameOverScreen");
+  var pauseScreen = document.getElementById("pauseScreen");
+  var pauseBtn = document.getElementById("pauseBtn");
   var toast = document.getElementById("waveToast");
 
   var W = 480, H = 720;
@@ -174,6 +201,9 @@
     else if (name === "bad") { tone(220, .25, "sawtooth", .14); tone(147, .3, "sawtooth", .14, .08); }
     else if (name === "wave") { tone(523, .12, "triangle", .2); tone(659, .12, "triangle", .2, .1); tone(784, .2, "triangle", .2, .2); }
     else if (name === "over") { tone(392, .2, "triangle", .2); tone(330, .2, "triangle", .2, .18); tone(262, .45, "triangle", .2, .36); }
+    else if (name === "star") { tone(784, .1, "triangle", .22); tone(988, .1, "triangle", .22, .08); tone(1175, .18, "triangle", .22, .16); }
+    else if (name === "berry") { tone(880, .1, "sine", .2); tone(1109, .16, "sine", .2, .08); }
+    else if (name === "combo") { tone(988, .08, "square", .12); tone(1319, .12, "square", .12, .06); }
     else if (name === "click") { tone(880, .07, "sine", .15); }
   }
   document.getElementById("muteBtn").addEventListener("click", function () {
@@ -183,10 +213,16 @@
   });
 
   // --- Game state ---
-  var state = "start"; // start | playing | over
+  var state = "start"; // start | playing | paused | over
   var score = 0, lives = 3, wave = 1, caught = 0;
+  var combo = 0, starTimer = 0, basketSquash = 0;
+  var particles = [], floaters = [];
   var best = 0;
   try { best = parseInt(localStorage.getItem("bananaCatcherBest") || "0", 10) || 0; } catch (e) { best = 0; }
+
+  var WAVE_NAMES = ["Sunny Meadow", "Windy Hills", "Banana Storm", "Jungle Rush", "Monkey Madness"];
+  function waveName(w) { return WAVE_NAMES[Math.min(w - 1, WAVE_NAMES.length - 1)]; }
+  function comboMult() { return 1 + Math.min(Math.floor(combo / 5), 4); }
 
   var basket = { x: 190, y: 640, w: 96, h: 52, speed: 9 };
   var items = [];
@@ -197,15 +233,20 @@
     { x: 40, y: 70, s: 1, v: 12 }, { x: 280, y: 120, s: .7, v: 9 }, { x: 180, y: 40, s: .55, v: 15 }
   ];
 
-  function spawnInterval() { return Math.max(320, 900 - wave * 70); }
+  function spawnInterval() { return Math.max(300, 900 - wave * 70); }
   function fallSpeed() { return (1.6 + wave * 0.45) * (H / 720); }
 
   function spawnItem() {
     var r = Math.random();
     var type = "banana";
-    if (r < 0.06) type = "gold";
-    else if (r < 0.06 + 0.16 + wave * 0.01) type = "rotten";
-    var size = type === "gold" ? 34 : 30;
+    // Rare power-ups first, then the bad apples (more of them in later waves)
+    if (r < 0.03) type = "star";
+    else if (r < 0.06) type = "strawberry";
+    else if (r < 0.11) type = "rainbow";
+    else if (r < 0.19) type = "bunch";
+    else if (r < 0.25) type = "gold";
+    else if (r < 0.25 + 0.14 + wave * 0.015) type = "rotten";
+    var size = type === "gold" || type === "bunch" ? 36 : type === "rainbow" ? 34 : 30;
     items.push({
       type: type,
       x: 30 + Math.random() * (W - 60),
@@ -213,10 +254,18 @@
       size: size,
       speed: fallSpeed() * (0.85 + Math.random() * 0.5),
       sway: Math.random() * Math.PI * 2,
-      swaySpeed: 0.02 + Math.random() * 0.03,
+      swaySpeed: (wave >= 2 ? 0.04 : 0.02) + Math.random() * 0.03,
       rot: (Math.random() - .5) * 0.6
     });
   }
+
+  function burst(x, y, color, n) {
+    for (var i = 0; i < (n || 10); i++) {
+      var a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 3;
+      particles.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1, life: 22 + Math.random() * 10, color: color });
+    }
+  }
+  function floater(x, y, text, color) { floaters.push({ x: x, y: y, text: text, color: color || "#ff8c00", life: 40 }); }
 
   function showToast(text) {
     toast.textContent = text;
@@ -227,15 +276,35 @@
   function updateHUD() {
     scoreEl.textContent = score;
     waveEl.textContent = wave;
+    comboEl.textContent = "×" + comboMult();
     livesEl.textContent = "❤️".repeat(Math.max(0, lives)) + "🤍".repeat(Math.max(0, 3 - lives));
+    if (starTimer > 0) { starPill.style.display = "block"; starTimeEl.textContent = Math.ceil(starTimer / 1000) + "s"; }
+    else starPill.style.display = "none";
   }
 
   function loseLife(reason) {
     lives -= 1;
+    combo = 0;
     sfx("bad");
     updateHUD();
     if (lives <= 0) gameOver(reason);
   }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      pauseScreen.classList.remove("hidden");
+      pauseBtn.textContent = "▶";
+    } else if (state === "paused") {
+      state = "playing";
+      pauseScreen.classList.add("hidden");
+      pauseBtn.textContent = "⏸";
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    }
+  }
+  pauseBtn.addEventListener("click", togglePause);
+  document.getElementById("resumeBtn").addEventListener("click", togglePause);
 
   function gameOver(reason) {
     state = "over";
@@ -259,12 +328,16 @@
   function startGame() {
     sfx("click");
     score = 0; lives = 3; wave = 1; caught = 0;
+    combo = 0; starTimer = 0; particles = []; floaters = [];
     items = []; spawnTimer = 0;
     basket.x = W / 2 - basket.w / 2;
     updateHUD();
     startScreen.classList.add("hidden");
     gameOverScreen.classList.add("hidden");
+    pauseScreen.classList.add("hidden");
+    pauseBtn.textContent = "⏸";
     state = "playing";
+    showToast("🌞 Wave 1 — " + waveName(1) + "!");
     lastTime = performance.now();
     requestAnimationFrame(loop);
   }
@@ -276,8 +349,9 @@
   window.addEventListener("keydown", function (e) {
     keys[e.key] = true;
     if (["ArrowLeft", "ArrowRight", " "].indexOf(e.key) >= 0) e.preventDefault();
-    if (e.key === "Enter" && state !== "playing") startGame();
-    if (e.key === " " && state !== "playing") startGame();
+    if ((e.key === "p" || e.key === "P") && (state === "playing" || state === "paused")) togglePause();
+    if (e.key === "Enter" && state !== "playing" && state !== "paused") startGame();
+    if (e.key === " " && state !== "playing" && state !== "paused") startGame();
   });
   window.addEventListener("keyup", function (e) { keys[e.key] = false; });
 
@@ -358,7 +432,51 @@
     ctx.restore();
   }
 
+  function drawBunch(it) {
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(Math.sin(it.sway) * 0.2);
+    ctx.fillStyle = "#ffe135"; ctx.strokeStyle = "#e6a800"; ctx.lineWidth = 3;
+    [[-14, -6], [0, 2], [14, -6], [-7, 12], [7, 12]].forEach(function (p) {
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], 8, 13, p[0] * 0.03, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
+    ctx.fillStyle = "#8b5a2b"; ctx.fillRect(-6, -22, 12, 6);
+    ctx.restore();
+  }
+  function drawRainbow(it) {
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(Math.sin(it.sway) * 0.25);
+    var cols = ["#ff5a5a", "#ffcf3f", "#7ed957", "#6ec1ff", "#c58cff"];
+    for (var i = 0; i < 5; i++) {
+      ctx.strokeStyle = cols[i]; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(0, 0, 22 - i * 4, Math.PI, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = "#ffe135"; ctx.beginPath(); ctx.arc(-14, -2, 5, 0, Math.PI * 2); ctx.arc(14, -2, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  function drawStar(it) {
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.sway);
+    ctx.fillStyle = "#ffd700"; ctx.strokeStyle = "#b8860b"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var r = i % 2 === 0 ? 18 : 8, a = i * Math.PI / 5 - Math.PI / 2;
+      ctx[i === 0 ? "moveTo" : "lineTo"](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  function drawStrawberry(it) {
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(Math.sin(it.sway) * 0.2);
+    ctx.fillStyle = "#ff4d6d"; ctx.beginPath();
+    ctx.moveTo(0, 16); ctx.quadraticCurveTo(-18, -2, -10, -12); ctx.quadraticCurveTo(0, -18, 10, -12); ctx.quadraticCurveTo(18, -2, 0, 16); ctx.fill();
+    ctx.fillStyle = "#7ed957"; ctx.beginPath(); ctx.ellipse(0, -14, 10, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff";
+    [[-7, -4], [6, 2], [-2, 6], [7, -6]].forEach(function (p) { ctx.beginPath(); ctx.arc(p[0], p[1], 1.6, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
+  }
+
   function drawBasket() {
+    var squash = basketSquash > 0 ? 1 - basketSquash * 0.02 : 1;
+    ctx.save();
+    ctx.translate(basket.x + basket.w / 2, basket.y + basket.h / 2);
+    ctx.scale(1 + (1 - squash) * 0.6, squash);
+    ctx.translate(-(basket.x + basket.w / 2), -(basket.y + basket.h / 2));
     var bx = basket.x, by = basket.y;
     ctx.fillStyle = "#c47f42";
     ctx.beginPath();
@@ -382,6 +500,30 @@
     ctx.beginPath(); ctx.arc(bx + 34, by + 26, 3, 0, Math.PI * 2); ctx.arc(bx + 62, by + 26, 3, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "#3a2500"; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(bx + 48, by + 28, 9, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawItem(it) {
+    if (it.type === "rotten") drawRottenApple(it);
+    else if (it.type === "bunch") drawBunch(it);
+    else if (it.type === "rainbow") drawRainbow(it);
+    else if (it.type === "star") drawStar(it);
+    else if (it.type === "strawberry") drawStrawberry(it);
+    else drawBanana(it);
+  }
+  function drawParticles() {
+    particles.forEach(function (p) {
+      ctx.globalAlpha = Math.max(0, p.life / 30);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    ctx.font = "bold 18px sans-serif"; ctx.textAlign = "center";
+    floaters.forEach(function (f) {
+      ctx.globalAlpha = Math.max(0, f.life / 40);
+      ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
+    });
+    ctx.globalAlpha = 1;
   }
 
   // --- Main loop ---
@@ -414,31 +556,53 @@
       if (caughtNow) {
         if (it.type === "rotten") {
           items.splice(i, 1);
+          burst(it.x, it.y, "#7a4a21", 8);
           loseLife("rotten");
           if (state !== "playing") break;
         } else {
-          var pts = it.type === "gold" ? 50 : 10;
+          var base = it.type === "gold" ? 50 : it.type === "rainbow" ? 40 : it.type === "strawberry" ? 30 : it.type === "bunch" ? 25 : 10;
+          combo += 1;
+          var mult = comboMult() * (starTimer > 0 ? 2 : 1);
+          var pts = base * mult;
           score += pts; caught += 1;
-          sfx(it.type === "gold" ? "gold" : "catch");
+          basketSquash = 6;
+          burst(it.x, basket.y, it.type === "star" ? "#ffd700" : "#ffe135", 12);
+          floater(it.x, basket.y - 10, "+" + pts + (mult > 1 ? " ×" + mult : ""), it.type === "star" ? "#b8860b" : "#ff8c00");
+          if (it.type === "star") { starTimer = 8000; sfx("star"); showToast("🌟 Double points for 8s!"); }
+          else if (it.type === "strawberry") { if (lives < 3) lives += 1; sfx("berry"); showToast("🍓 +1 life!"); }
+          else sfx(it.type === "gold" ? "gold" : "catch");
+          if (combo === 5 || combo === 10 || combo === 15) { sfx("combo"); showToast("🔥 Combo " + combo + "! ×" + comboMult()); }
           items.splice(i, 1);
           if (caught % 10 === 0) {
-            wave += 1; sfx("wave"); showToast("🌟 Wave " + wave + "! Faster!");
+            wave += 1; sfx("wave"); showToast("🌟 Wave " + wave + " — " + waveName(wave) + "!");
           }
           updateHUD();
         }
       } else if (it.y - it.size > H) {
         items.splice(i, 1);
         if (it.type !== "rotten") {
+          if (combo >= 5) showToast("💔 Combo lost!");
           loseLife("miss");
           if (state !== "playing") break;
         }
       }
     }
 
-    // Draw
+    // Star timer, particles, floaters
+    if (starTimer > 0) { starTimer -= dt; if (starTimer <= 0) { starTimer = 0; updateHUD(); } }
+    if (basketSquash > 0) basketSquash -= 1;
+    particles.forEach(function (p) { p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.life -= 1; });
+    particles = particles.filter(function (p) { return p.life > 0; });
+    floaters.forEach(function (f) { f.y -= 0.8; f.life -= 1; });
+    floaters = floaters.filter(function (f) { return f.life > 0; });
+
+    // Draw — background tint shifts a little with each wave
     drawBackground();
-    items.forEach(function (it) { it.type === "rotten" ? drawRottenApple(it) : drawBanana(it); });
+    if (wave >= 3) { ctx.fillStyle = "rgba(255,140,0,.06)"; ctx.fillRect(0, 0, W, H); }
+    if (wave >= 4) { ctx.fillStyle = "rgba(120,60,200,.07)"; ctx.fillRect(0, 0, W, H); }
+    items.forEach(drawItem);
     drawBasket();
+    drawParticles();
 
     if (state === "playing") requestAnimationFrame(loop);
   }
@@ -449,25 +613,29 @@
   // in a corner, a wave number, and (for "end") game over + final score.
   function stageShot(name) {
     if (name === "play") {
-      score = 120; wave = 2; lives = 2; caught = 20;
+      score = 180; wave = 3; lives = 2; caught = 25; combo = 7; starTimer = 6000;
       basket.x = W / 2 - basket.w / 2;
       items = [
         { type: "banana", x: 90, y: 150, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0.1 },
-        { type: "banana", x: 210, y: 240, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: -0.1 },
+        { type: "bunch", x: 210, y: 240, size: 36, speed: 2, sway: 0, swaySpeed: 0, rot: -0.1 },
         { type: "gold", x: 330, y: 120, size: 34, speed: 2, sway: 0, swaySpeed: 0, rot: 0 },
-        { type: "banana", x: 150, y: 330, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0.2 },
+        { type: "rainbow", x: 150, y: 330, size: 34, speed: 2, sway: 0, swaySpeed: 0, rot: 0.2 },
         { type: "rotten", x: 380, y: 300, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0 },
-        { type: "banana", x: 260, y: 430, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: -0.2 }
+        { type: "star", x: 260, y: 430, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: -0.2 },
+        { type: "strawberry", x: 420, y: 180, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0.1 }
       ];
+      particles = [{ x: 240, y: 580, vx: 0, vy: 0, life: 20, color: "#ffd700" }, { x: 260, y: 570, vx: 0, vy: 0, life: 20, color: "#ffe135" }];
+      floaters = [{ x: 240, y: 560, text: "+40 ×2", color: "#ff8c00", life: 30 }];
       updateHUD();
       startScreen.classList.add("hidden");
       gameOverScreen.classList.add("hidden");
       state = "playing";
       drawBackground();
-      items.forEach(function (it) { it.type === "rotten" ? drawRottenApple(it) : drawBanana(it); });
+      items.forEach(drawItem);
       drawBasket();
+      drawParticles();
     } else if (name === "end") {
-      score = 180; wave = 3; lives = 0;
+      score = 260; wave = 4; lives = 0; combo = 0;
       updateHUD();
       document.querySelector("#finalScore span").textContent = score;
       document.getElementById("bestLine").textContent = "Best score: " + score;
