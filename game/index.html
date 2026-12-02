@@ -443,6 +443,45 @@
     if (state === "playing") requestAnimationFrame(loop);
   }
 
+  // --- Staged screenshots (?shot=start|play|end) ---
+  // Real renders of the game's own code, frozen on one frame so a
+  // screenshot shows a complete arcade game: score at the top, lives
+  // in a corner, a wave number, and (for "end") game over + final score.
+  function stageShot(name) {
+    if (name === "play") {
+      score = 120; wave = 2; lives = 2; caught = 20;
+      basket.x = W / 2 - basket.w / 2;
+      items = [
+        { type: "banana", x: 90, y: 150, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0.1 },
+        { type: "banana", x: 210, y: 240, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: -0.1 },
+        { type: "gold", x: 330, y: 120, size: 34, speed: 2, sway: 0, swaySpeed: 0, rot: 0 },
+        { type: "banana", x: 150, y: 330, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0.2 },
+        { type: "rotten", x: 380, y: 300, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: 0 },
+        { type: "banana", x: 260, y: 430, size: 30, speed: 2, sway: 0, swaySpeed: 0, rot: -0.2 }
+      ];
+      updateHUD();
+      startScreen.classList.add("hidden");
+      gameOverScreen.classList.add("hidden");
+      state = "playing";
+      drawBackground();
+      items.forEach(function (it) { it.type === "rotten" ? drawRottenApple(it) : drawBanana(it); });
+      drawBasket();
+    } else if (name === "end") {
+      score = 180; wave = 3; lives = 0;
+      updateHUD();
+      document.querySelector("#finalScore span").textContent = score;
+      document.getElementById("bestLine").textContent = "Best score: " + score;
+      document.getElementById("gameOverMsg").textContent = "Great catching! Want to try again?";
+      startScreen.classList.add("hidden");
+      gameOverScreen.classList.remove("hidden");
+      state = "over";
+      drawBackground();
+      drawBasket();
+    }
+  }
+  var shotParam = null;
+  try { shotParam = new URLSearchParams(window.location.search).get("shot"); } catch (e) { shotParam = null; }
+
   // Idle animation behind the start screen
   function idleLoop() {
     if (state === "start") {
@@ -456,6 +495,7 @@
   window.addEventListener("resize", resize);
   resize();
   updateHUD();
+  if (shotParam === "play" || shotParam === "end") stageShot(shotParam);
   requestAnimationFrame(idleLoop);
 })();
 </script>
