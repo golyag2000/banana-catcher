@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Banana Catcher — Arcade Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Comic Sans MS", "Chalkboard SE", "Segoe UI", sans-serif;
+    background: linear-gradient(180deg, #7ec8ff 0%, #b8e6ff 55%, #fff3b0 100%);
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; overflow: hidden;
+  }
+  #wrap {
+    width: min(96vw, 480px);
+    height: min(92vh, 720px);
+    min-height: 520px;
+    position: relative;
+    border-radius: 24px;
+    overflow: hidden;
+    box-shadow: 0 12px 40px rgba(0,0,0,.35);
+    border: 5px solid #ffcf3f;
+    background: #87ceeb;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: 12px 14px; pointer-events: none; z-index: 3;
+  }
+  .pill {
+    background: rgba(255,255,255,.92);
+    border: 3px solid #ffcf3f;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-weight: 900;
+    color: #2b2b2b;
+    font-size: 18px;
+    box-shadow: 0 3px 0 rgba(0,0,0,.15);
+    white-space: nowrap;
+  }
+  .pill small { font-size: 12px; color: #e67e00; letter-spacing: 1px; display: block; line-height: 1; }
+  .pill .big { font-size: 22px; line-height: 1.1; }
+  #lives { font-size: 24px; letter-spacing: 2px; }
+  .overlay {
+    position: absolute; inset: 0; z-index: 5;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+    background: rgba(255, 248, 190, .88);
+    backdrop-filter: blur(2px);
+  }
+  .overlay.hidden { display: none; }
+  h1 { font-size: 44px; line-height: 1.05; color: #ff8c00; text-shadow: 2px 3px 0 #fff, 4px 5px 0 rgba(0,0,0,.12); }
+  h1 .banana { font-size: 56px; display: block; }
+  h2 { font-size: 36px; color: #ff5a5a; text-shadow: 2px 2px 0 #fff; }
+  p { font-size: 18px; line-height: 1.45; color: #333; margin: 12px 0; max-width: 340px; }
+  .rules { font-size: 16px; background: #fff; border-radius: 16px; padding: 12px 16px; border: 3px dashed #ffcf3f; }
+  .rules b { color: #e67e00; }
+  .bad { color: #8b4513; }
+  button {
+    font-family: inherit; font-size: 22px; font-weight: 900;
+    background: #ffcf3f; color: #3a2500;
+    border: 3px solid #e67e00; border-radius: 999px;
+    padding: 14px 34px; margin-top: 16px; cursor: pointer;
+    box-shadow: 0 5px 0 #e67e00;
+  }
+  button:active { transform: translateY(3px); box-shadow: 0 2px 0 #e67e00; }
+  #finalScore { font-size: 28px; font-weight: 900; color: #2b2b2b; }
+  #finalScore span { color: #ff8c00; font-size: 38px; }
+  #bestLine { font-size: 16px; color: #666; margin-top: 4px; }
+  #muteBtn {
+    position: absolute; right: 10px; bottom: 10px; z-index: 6;
+    width: 44px; height: 44px; border-radius: 50%;
+    font-size: 20px; padding: 0; background: rgba(255,255,255,.9);
+    border: 3px solid #ffcf3f; box-shadow: 0 3px 0 rgba(0,0,0,.15);
+  }
+  #waveToast {
+    position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%) scale(.8);
+    z-index: 4; font-size: 34px; font-weight: 900; color: #ff8c00;
+    text-shadow: 2px 3px 0 #fff; opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s;
+  }
+  #waveToast.show { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+  .hint { position: absolute; bottom: 10px; left: 12px; z-index: 3; font-size: 13px; color: rgba(255,255,255,.95); text-shadow: 1px 1px 2px rgba(0,0,0,.4); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <div class="hud">
+    <div class="pill"><small>SCORE</small><span class="big" id="score">0</span></div>
+    <div class="pill"><small>WAVE</small><span class="big" id="wave">1</span></div>
+    <div class="pill"><small>LIVES</small><div id="lives">❤️❤️❤️</div></div>
+  </div>
+
+  <div id="waveToast"></div>
+  <div class="hint">← → move &nbsp;•&nbsp; mouse / touch too</div>
+  <button id="muteBtn" title="Sound on / off">🔊</button>
+
+  <div class="overlay" id="startScreen">
+    <h1><span class="banana">🍌</span>Banana<br>Catcher!</h1>
+    <p>Catch the yummy yellow bananas in your basket. Don't catch the rotten apples!</p>
+    <div class="rules">
+      🍌 Banana = <b>+10 points</b><br>
+      ⭐ Golden banana = <b>+50 points</b><br>
+      <span class="bad">🤢 Rotten apple = lose a life!</span><br>
+      Miss a banana = lose a life!<br>
+      Every 10 bananas = a faster new wave!
+    </div>
+    <button id="startBtn">▶&nbsp; Start Playing</button>
+    <p style="font-size:14px;color:#777;margin-top:14px;">Move with ← → keys, your mouse, or your finger.</p>
+  </div>
+
+  <div class="overlay hidden" id="gameOverScreen">
+    <h2>Game Over!</h2>
+    <p id="finalScore">Your score: <span>0</span></p>
+    <p id="bestLine"></p>
+    <p id="gameOverMsg">Great catching! Want to try again?</p>
+    <button id="restartBtn">↻&nbsp; Play Again</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var wrap = document.getElementById("wrap");
+  var scoreEl = document.getElementById("score");
+  var waveEl = document.getElementById("wave");
+  var livesEl = document.getElementById("lives");
+  var startScreen = document.getElementById("startScreen");
+  var gameOverScreen = document.getElementById("gameOverScreen");
+  var toast = document.getElementById("waveToast");
+
+  var W = 480, H = 720;
+  function resize() {
+    var r = wrap.getBoundingClientRect();
+    canvas.width = r.width;
+    canvas.height = r.height;
+    W = canvas.width; H = canvas.height;
+    basket.y = H - 78;
+    basket.x = Math.max(10, Math.min(W - basket.w - 10, basket.x));
+  }
+
+  // --- Sound (WebAudio only, no files) ---
+  var audioCtx = null, muted = false;
+  function audio() {
+    if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  function tone(freq, dur, type, vol, when) {
+    if (muted) return;
+    var ac = audio(); if (!ac) return;
+    var t = ac.currentTime + (when || 0);
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol || 0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(ac.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function sfx(name) {
+    if (muted) return;
+    if (name === "catch") { tone(660, .12, "sine", .22); tone(990, .16, "sine", .18, .07); }
+    else if (name === "gold") { tone(523, .1, "triangle", .22); tone(659, .1, "triangle", .22, .08); tone(784, .14, "triangle", .22, .16); tone(1046, .2, "triangle", .22, .24); }
+    else if (name === "bad") { tone(220, .25, "sawtooth", .14); tone(147, .3, "sawtooth", .14, .08); }
+    else if (name === "wave") { tone(523, .12, "triangle", .2); tone(659, .12, "triangle", .2, .1); tone(784, .2, "triangle", .2, .2); }
+    else if (name === "over") { tone(392, .2, "triangle", .2); tone(330, .2, "triangle", .2, .18); tone(262, .45, "triangle", .2, .36); }
+    else if (name === "click") { tone(880, .07, "sine", .15); }
+  }
+  document.getElementById("muteBtn").addEventListener("click", function () {
+    muted = !muted;
+    this.textContent = muted ? "🔇" : "🔊";
+    if (!muted) sfx("click");
+  });
+
+  // --- Game state ---
+  var state = "start"; // start | playing | over
+  var score = 0, lives = 3, wave = 1, caught = 0;
+  var best = 0;
+  try { best = parseInt(localStorage.getItem("bananaCatcherBest") || "0", 10) || 0; } catch (e) { best = 0; }
+
+  var basket = { x: 190, y: 640, w: 96, h: 52, speed: 9 };
+  var items = [];
+  var keys = {};
+  var spawnTimer = 0;
+  var lastTime = 0;
+  var clouds = [
+    { x: 40, y: 70, s: 1, v: 12 }, { x: 280, y: 120, s: .7, v: 9 }, { x: 180, y: 40, s: .55, v: 15 }
+  ];
+
+  function spawnInterval() { return Math.max(320, 900 - wave * 70); }
+  function fallSpeed() { return (1.6 + wave * 0.45) * (H / 720); }
+
+  function spawnItem() {
+    var r = Math.random();
+    var type = "banana";
+    if (r < 0.06) type = "gold";
+    else if (r < 0.06 + 0.16 + wave * 0.01) type = "rotten";
+    var size = type === "gold" ? 34 : 30;
+    items.push({
+      type: type,
+      x: 30 + Math.random() * (W - 60),
+      y: -40,
+      size: size,
+      speed: fallSpeed() * (0.85 + Math.random() * 0.5),
+      sway: Math.random() * Math.PI * 2,
+      swaySpeed: 0.02 + Math.random() * 0.03,
+      rot: (Math.random() - .5) * 0.6
+    });
+  }
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add("show");
+    setTimeout(function () { toast.classList.remove("show"); }, 1400);
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = score;
+    waveEl.textContent = wave;
+    livesEl.textContent = "❤️".repeat(Math.max(0, lives)) + "🤍".repeat(Math.max(0, 3 - lives));
+  }
+
+  function loseLife(reason) {
+    lives -= 1;
+    sfx("bad");
+    updateHUD();
+    if (lives <= 0) gameOver(reason);
+  }
+
+  function gameOver(reason) {
+    state = "over";
+    sfx("over");
+    var isBest = score > best;
+    if (isBest) {
+      best = score;
+      try { localStorage.setItem("bananaCatcherBest", String(best)); } catch (e) {}
+    }
+    document.querySelector("#finalScore span").textContent = score;
+    document.getElementById("bestLine").textContent = isBest
+      ? "🎉 New best score!"
+      : "Best score: " + best;
+    document.getElementById("gameOverMsg").textContent =
+      reason === "rotten" ? "Oops — that rotten apple got you!" :
+      reason === "miss" ? "Oh no — too many bananas got away!" :
+      "Great catching! Want to try again?";
+    gameOverScreen.classList.remove("hidden");
+  }
+
+  function startGame() {
+    sfx("click");
+    score = 0; lives = 3; wave = 1; caught = 0;
+    items = []; spawnTimer = 0;
+    basket.x = W / 2 - basket.w / 2;
+    updateHUD();
+    startScreen.classList.add("hidden");
+    gameOverScreen.classList.add("hidden");
+    state = "playing";
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  document.getElementById("startBtn").addEventListener("click", startGame);
+  document.getElementById("restartBtn").addEventListener("click", startGame);
+
+  // --- Controls: keyboard, mouse, touch ---
+  window.addEventListener("keydown", function (e) {
+    keys[e.key] = true;
+    if (["ArrowLeft", "ArrowRight", " "].indexOf(e.key) >= 0) e.preventDefault();
+    if (e.key === "Enter" && state !== "playing") startGame();
+    if (e.key === " " && state !== "playing") startGame();
+  });
+  window.addEventListener("keyup", function (e) { keys[e.key] = false; });
+
+  function moveBasketTo(clientX) {
+    var r = canvas.getBoundingClientRect();
+    var x = clientX - r.left;
+    basket.x = Math.max(8, Math.min(W - basket.w - 8, x - basket.w / 2));
+  }
+  canvas.addEventListener("mousemove", function (e) { if (state === "playing") moveBasketTo(e.clientX); });
+  canvas.addEventListener("touchmove", function (e) { e.preventDefault(); if (state === "playing" && e.touches[0]) moveBasketTo(e.touches[0].clientX); }, { passive: false });
+  canvas.addEventListener("touchstart", function (e) { e.preventDefault(); if (state === "playing" && e.touches[0]) moveBasketTo(e.touches[0].clientX); }, { passive: false });
+
+  // --- Drawing ---
+  function drawBackground() {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#6ec1ff"); g.addColorStop(.6, "#aee6ff"); g.addColorStop(1, "#fff3b0");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // Sun
+    ctx.fillStyle = "#ffdf3d";
+    ctx.beginPath(); ctx.arc(W - 62, 62, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ffdf3d"; ctx.lineWidth = 5;
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(W - 62 + Math.cos(a) * 44, 62 + Math.sin(a) * 44);
+      ctx.lineTo(W - 62 + Math.cos(a) * 56, 62 + Math.sin(a) * 56);
+      ctx.stroke();
+    }
+    // Clouds
+    ctx.fillStyle = "rgba(255,255,255,.95)";
+    clouds.forEach(function (c) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 22 * c.s, 0, Math.PI * 2);
+      ctx.arc(c.x + 22 * c.s, c.y - 8 * c.s, 18 * c.s, 0, Math.PI * 2);
+      ctx.arc(c.x + 44 * c.s, c.y, 20 * c.s, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // Grass
+    ctx.fillStyle = "#7ed957";
+    ctx.fillRect(0, H - 34, W, 34);
+    ctx.fillStyle = "#5cbf3a";
+    for (var x = 0; x < W; x += 28) {
+      ctx.beginPath(); ctx.moveTo(x, H - 34); ctx.lineTo(x + 8, H - 48); ctx.lineTo(x + 16, H - 34); ctx.fill();
+    }
+  }
+
+  function drawBanana(it) {
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    ctx.rotate(Math.sin(it.sway) * 0.25 + it.rot);
+    ctx.lineWidth = 3; ctx.strokeStyle = "#e6a800";
+    ctx.fillStyle = it.type === "gold" ? "#ffd700" : "#ffe135";
+    ctx.beginPath();
+    ctx.arc(0, 0, it.size * 0.62, Math.PI * 0.15, Math.PI * 1.35);
+    ctx.arc(6, -6, it.size * 0.45, Math.PI * 1.2, Math.PI * 0.15, true);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#8b5a2b";
+    ctx.fillRect(-it.size * 0.55, -it.size * 0.62, 7, 7);
+    if (it.type === "gold") {
+      ctx.fillStyle = "#fff"; ctx.font = "bold 20px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("★", 0, 6);
+    }
+    ctx.restore();
+  }
+
+  function drawRottenApple(it) {
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    ctx.rotate(Math.sin(it.sway) * 0.2);
+    ctx.fillStyle = "#7a4a21";
+    ctx.beginPath(); ctx.arc(0, 0, it.size * 0.58, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#5d7a3a";
+    ctx.beginPath(); ctx.ellipse(8, -it.size * 0.55, 10, 5, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#4a2f14";
+    ctx.beginPath(); ctx.arc(-8, -4, 4, 0, Math.PI * 2); ctx.arc(9, 8, 5, 0, Math.PI * 2); ctx.arc(-2, 12, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("✖", 0, 6);
+    ctx.restore();
+  }
+
+  function drawBasket() {
+    var bx = basket.x, by = basket.y;
+    ctx.fillStyle = "#c47f42";
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + basket.w, by);
+    ctx.lineTo(bx + basket.w - 12, by + basket.h);
+    ctx.lineTo(bx + 12, by + basket.h);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#8b5a2b"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx + 18, by + 6); ctx.lineTo(bx + 22, by + basket.h - 6);
+    ctx.moveTo(bx + 48, by + 6); ctx.lineTo(bx + 48, by + basket.h - 6);
+    ctx.moveTo(bx + 78, by + 6); ctx.lineTo(bx + 74, by + basket.h - 6);
+    ctx.stroke();
+    ctx.fillStyle = "#ffcf3f";
+    ctx.fillRect(bx - 4, by - 6, basket.w + 8, 12);
+    ctx.strokeStyle = "#e67e00"; ctx.lineWidth = 2;
+    ctx.strokeRect(bx - 4, by - 6, basket.w + 8, 12);
+    // Happy face on the basket
+    ctx.fillStyle = "#3a2500";
+    ctx.beginPath(); ctx.arc(bx + 34, by + 26, 3, 0, Math.PI * 2); ctx.arc(bx + 62, by + 26, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#3a2500"; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(bx + 48, by + 28, 9, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  }
+
+  // --- Main loop ---
+  function loop(now) {
+    if (state !== "playing") return;
+    var dt = Math.min(50, now - lastTime);
+    lastTime = now;
+
+    // Keyboard movement
+    if (keys["ArrowLeft"] || keys["a"] || keys["A"]) basket.x -= basket.speed;
+    if (keys["ArrowRight"] || keys["d"] || keys["D"]) basket.x += basket.speed;
+    basket.x = Math.max(8, Math.min(W - basket.w - 8, basket.x));
+
+    // Clouds drift
+    clouds.forEach(function (c) { c.x += c.v * dt / 1000; if (c.x > W + 60) c.x = -70; });
+
+    // Spawn
+    spawnTimer += dt;
+    if (spawnTimer >= spawnInterval()) { spawnTimer = 0; spawnItem(); }
+
+    // Update items
+    var basketTop = basket.y, basketBottom = basket.y + basket.h;
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      it.y += it.speed * dt / 16.7;
+      it.sway += it.swaySpeed;
+      it.x += Math.sin(it.sway) * 0.4;
+      var caughtNow = it.y + it.size * 0.5 >= basketTop && it.y <= basketBottom &&
+        it.x > basket.x - 6 && it.x < basket.x + basket.w + 6;
+      if (caughtNow) {
+        if (it.type === "rotten") {
+          items.splice(i, 1);
+          loseLife("rotten");
+          if (state !== "playing") break;
+        } else {
+          var pts = it.type === "gold" ? 50 : 10;
+          score += pts; caught += 1;
+          sfx(it.type === "gold" ? "gold" : "catch");
+          items.splice(i, 1);
+          if (caught % 10 === 0) {
+            wave += 1; sfx("wave"); showToast("🌟 Wave " + wave + "! Faster!");
+          }
+          updateHUD();
+        }
+      } else if (it.y - it.size > H) {
+        items.splice(i, 1);
+        if (it.type !== "rotten") {
+          loseLife("miss");
+          if (state !== "playing") break;
+        }
+      }
+    }
+
+    // Draw
+    drawBackground();
+    items.forEach(function (it) { it.type === "rotten" ? drawRottenApple(it) : drawBanana(it); });
+    drawBasket();
+
+    if (state === "playing") requestAnimationFrame(loop);
+  }
+
+  // Idle animation behind the start screen
+  function idleLoop() {
+    if (state === "start") {
+      drawBackground();
+      clouds.forEach(function (c) { c.x += 0.3; if (c.x > W + 60) c.x = -70; });
+      drawBasket();
+      requestAnimationFrame(idleLoop);
+    }
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  updateHUD();
+  requestAnimationFrame(idleLoop);
+})();
+</script>
+</body>
+</html>
